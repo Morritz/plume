@@ -356,6 +356,7 @@ namespace plume {
         MTL::CommandBuffer *mtl = nullptr;
         EncoderType activeType = EncoderType::None;
         bool startedEncoding = false;
+        bool timestampWaitPending = false;
         MTL::RenderCommandEncoder *activeRenderEncoder = nullptr;
         MTL::ComputeCommandEncoder *activeComputeEncoder = nullptr;
         MTL::BlitCommandEncoder *activeBlitEncoder = nullptr;

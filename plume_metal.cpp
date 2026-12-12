@@ -2356,6 +2356,7 @@ namespace plume {
 
         MetalAutoreleasePool releasePool;
         startedEncoding = false;
+        timestampWaitPending = false;
         mtl = queue->mtl->commandBufferWithUnretainedReferences();
         WatchCommandBuffer(mtl, device->commandBufferError);
         mtl->retain();
@@ -3372,6 +3373,7 @@ namespace plume {
             encoder->updateFence(timestampQueryFence);
             encoder->endEncoding();
             startedEncoding = true;
+            timestampWaitPending = true;
         }
     }
 
@@ -3411,6 +3413,11 @@ namespace plume {
             activeComputeEncoder = mtl->computeCommandEncoder(MTL::DispatchTypeConcurrent);
             activeComputeEncoder->setLabel(MTLSTR("Compute Encoder"));
             activeComputeEncoder->retain();
+
+            if (timestampWaitPending) {
+                activeComputeEncoder->waitForFence(timestampQueryFence);
+                timestampWaitPending = false;
+            }
 
             startedEncoding = true;
 
@@ -3509,6 +3516,11 @@ namespace plume {
 
             activeRenderEncoder = mtl->renderCommandEncoder(renderDescriptor);
             activeRenderEncoder->setLabel(MTLSTR("Graphics Render Encoder"));
+
+            if (timestampWaitPending) {
+                activeRenderEncoder->waitForFence(timestampQueryFence, MTL::RenderStageVertex | MTL::RenderStageFragment);
+                timestampWaitPending = false;
+            }
 
             barrierWait(MetalBarrierStage::GRAPHICS, activeRenderEncoder);
 
@@ -3688,6 +3700,11 @@ namespace plume {
             activeBlitEncoder->retain();
             activeBlitEncoder->setLabel(MTLSTR("Copy Blit Encoder"));
 
+            if (timestampWaitPending) {
+                activeBlitEncoder->waitForFence(timestampQueryFence);
+                timestampWaitPending = false;
+            }
+
             startedEncoding = true;
 
             barrierWait(MetalBarrierStage::COPY, activeBlitEncoder);
@@ -3715,6 +3732,11 @@ namespace plume {
             activeResolveComputeEncoder->retain();
             activeResolveComputeEncoder->setLabel(MTLSTR("Resolve Texture Encoder"));
             activeResolveComputeEncoder->setComputePipelineState(device->resolveTexturePipelineState);
+
+            if (timestampWaitPending) {
+                activeResolveComputeEncoder->waitForFence(timestampQueryFence);
+                timestampWaitPending = false;
+            }
 
             startedEncoding = true;
 
