@@ -3369,7 +3369,9 @@ namespace plume {
                 encoder->waitForFence(timestampQueryFence);
             }
             encoder->fillBuffer(nullBuffer->mtl, NS::Range(0, 1), 0);
+            encoder->updateFence(timestampQueryFence);
             encoder->endEncoding();
+            startedEncoding = true;
         }
     }
 
