@@ -958,27 +958,39 @@ namespace plume {
         }
 
         if (viewDescriptorCount > 0) {
-            viewAllocation.offset = device->viewHeapAllocator->allocate(viewDescriptorCount);
-            if (viewAllocation.offset == D3D12DescriptorHeapAllocator::INVALID_OFFSET) {
-                fprintf(stderr, "Allocator was unable to find free space for the set.");
+            const uint32_t viewOffset = device->viewHeapAllocator->allocate(viewDescriptorCount);
+            if (viewOffset == D3D12DescriptorHeapAllocator::INVALID_OFFSET) {
+                fprintf(stderr, "Allocator was unable to find free space for the set (view heap).\n");
                 return;
             }
 
+            viewAllocation.offset = viewOffset;
             viewAllocation.count = viewDescriptorCount;
         }
 
         if (samplerDescriptorCount > 0) {
-            samplerAllocation.offset = device->samplerHeapAllocator->allocate(samplerDescriptorCount);
-            if (samplerAllocation.offset == D3D12DescriptorHeapAllocator::INVALID_OFFSET) {
-                fprintf(stderr, "Allocator was unable to find free space for the set.");
+            const uint32_t samplerOffset = device->samplerHeapAllocator->allocate(samplerDescriptorCount);
+            if (samplerOffset == D3D12DescriptorHeapAllocator::INVALID_OFFSET) {
+                fprintf(stderr, "Allocator was unable to find free space for the set (sampler heap).\n");
+
+                // Give back the view descriptors the set already holds: it is not used.
+                if (viewAllocation.count > 0) {
+                    device->viewHeapAllocator->free(viewAllocation.offset, viewAllocation.count);
+                    viewAllocation = HeapAllocation();
+                }
+
                 return;
             }
 
+            samplerAllocation.offset = samplerOffset;
             samplerAllocation.count = samplerDescriptorCount;
         }
+
+        allocated = true;
     }
 
     D3D12DescriptorSet::~D3D12DescriptorSet() {
+        // A count is only ever set for an allocation that succeeded, so an invalid offset is never freed.
         if (viewAllocation.count > 0) {
             device->viewHeapAllocator->free(viewAllocation.offset, viewAllocation.count);
         }
@@ -989,6 +1001,10 @@ namespace plume {
     }
 
     void D3D12DescriptorSet::setBuffer(uint32_t descriptorIndex, const RenderBuffer *buffer, uint64_t bufferSize, const RenderBufferStructuredView *bufferStructuredView, const RenderBufferFormattedView *bufferFormattedView) {
+        if (!allocated) {
+            return;
+        }
+
         const D3D12Buffer *interfaceBuffer = static_cast<const D3D12Buffer *>(buffer);
         ID3D12Resource *nativeResource = (interfaceBuffer != nullptr) ? interfaceBuffer->d3d : nullptr;
         uint32_t descriptorIndexClamped = std::min(descriptorIndex, descriptorTypeMaxIndex);
@@ -1118,6 +1134,10 @@ namespace plume {
     }
 
     void D3D12DescriptorSet::setTexture(uint32_t descriptorIndex, const RenderTexture *texture, const RenderTextureLayout textureLayout, const RenderTextureView *textureView) {
+        if (!allocated) {
+            return;
+        }
+
         // Texture state is ignored by D3D12 because image layout information is not required.
 
         const D3D12Texture *interfaceTexture = static_cast<const D3D12Texture *>(texture);
@@ -1276,7 +1296,7 @@ namespace plume {
     }
 
     void D3D12DescriptorSet::setSampler(uint32_t descriptorIndex, const RenderSampler *sampler) {
-        if (sampler != nullptr) {
+        if (allocated && (samplerAllocation.count > 0) && (sampler != nullptr)) {
             const D3D12Sampler *interfaceSampler = static_cast<const D3D12Sampler *>(sampler);
             uint32_t descriptorIndexClamped = std::min(descriptorIndex, descriptorTypeMaxIndex);
             uint32_t descriptorIndexRelative = (descriptorIndex - descriptorIndexClamped);
@@ -1287,6 +1307,10 @@ namespace plume {
     }
 
     void D3D12DescriptorSet::setAccelerationStructure(uint32_t descriptorIndex, const RenderAccelerationStructure *accelerationStructure) {
+        if (!allocated) {
+            return;
+        }
+
         const D3D12AccelerationStructure *interfaceAccelerationStructure = static_cast<const D3D12AccelerationStructure *>(accelerationStructure);
         uint32_t descriptorIndexClamped = std::min(descriptorIndex, descriptorTypeMaxIndex);
         RenderDescriptorRangeType descriptorType = descriptorTypes[descriptorIndexClamped];
@@ -1305,7 +1329,7 @@ namespace plume {
     }
     
     void D3D12DescriptorSet::setSRV(uint32_t descriptorIndex, ID3D12Resource *resource, const D3D12_SHADER_RESOURCE_VIEW_DESC *viewDesc) {
-        if ((resource != nullptr) || (viewDesc != nullptr)) {
+        if (allocated && (viewAllocation.count > 0) && ((resource != nullptr) || (viewDesc != nullptr))) {
             uint32_t descriptorIndexClamped = std::min(descriptorIndex, descriptorTypeMaxIndex);
             uint32_t descriptorIndexRelative = (descriptorIndex - descriptorIndexClamped);
             uint32_t descriptorHeapIndex = descriptorHeapIndices[descriptorIndexClamped];
@@ -1315,7 +1339,7 @@ namespace plume {
     }
 
     void D3D12DescriptorSet::setUAV(uint32_t descriptorIndex, ID3D12Resource *resource, const D3D12_UNORDERED_ACCESS_VIEW_DESC *viewDesc) {
-        if ((resource != nullptr) || (viewDesc != nullptr)) {
+        if (allocated && (viewAllocation.count > 0) && ((resource != nullptr) || (viewDesc != nullptr))) {
             uint32_t descriptorIndexClamped = std::min(descriptorIndex, descriptorTypeMaxIndex);
             uint32_t descriptorIndexRelative = (descriptorIndex - descriptorIndexClamped);
             uint32_t descriptorHeapIndex = descriptorHeapIndices[descriptorIndexClamped];
@@ -1325,7 +1349,7 @@ namespace plume {
     }
 
     void D3D12DescriptorSet::setCBV(uint32_t descriptorIndex, ID3D12Resource *resource, uint64_t bufferSize) {
-        if (resource != nullptr) {
+        if (allocated && (viewAllocation.count > 0) && (resource != nullptr)) {
             D3D12_CONSTANT_BUFFER_VIEW_DESC viewDesc = {};
             viewDesc.BufferLocation = resource->GetGPUVirtualAddress();
             viewDesc.SizeInBytes = UINT(roundUp(bufferSize, D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT));
@@ -4415,7 +4439,13 @@ namespace plume {
     }
 
     std::unique_ptr<RenderDescriptorSet> D3D12Device::createDescriptorSet(const RenderDescriptorSetDesc &desc) {
-        return std::make_unique<D3D12DescriptorSet>(this, desc);
+        // A heap with no room for the set gives no set: the caller has to be able to tell.
+        auto descriptorSet = std::make_unique<D3D12DescriptorSet>(this, desc);
+        if (!descriptorSet->allocated) {
+            return nullptr;
+        }
+
+        return descriptorSet;
     }
 
     std::unique_ptr<RenderShader> D3D12Device::createShader(const void *data, uint64_t size, const char *entryPointName, RenderShaderFormat format) {

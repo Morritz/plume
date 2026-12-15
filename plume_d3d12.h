@@ -94,6 +94,10 @@ namespace plume {
 
         HeapAllocation viewAllocation;
         HeapAllocation samplerAllocation;
+
+        // False when the heaps had no room for the set: nothing is allocated, the setters do nothing, and
+        // D3D12Device::createDescriptorSet returns null instead of the set.
+        bool allocated = false;
         std::vector<RenderDescriptorRangeType> descriptorTypes;
         std::vector<uint32_t> descriptorHeapIndices;
         uint32_t descriptorTypeMaxIndex = 0;

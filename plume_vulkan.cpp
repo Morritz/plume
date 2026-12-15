@@ -2020,6 +2020,7 @@ namespace plume {
         VkResult res = vkAllocateDescriptorSets(device->vk, &allocateInfo, &vk);
         if (res != VK_SUCCESS) {
             fprintf(stderr, "vkAllocateDescriptorSets failed with error code 0x%X.\n", res);
+            vk = VK_NULL_HANDLE;
             return;
         }
     }
@@ -2107,6 +2108,10 @@ namespace plume {
     }
 
     void VulkanDescriptorSet::setDescriptor(uint32_t descriptorIndex, const VkDescriptorBufferInfo *bufferInfo, const VkDescriptorImageInfo *imageInfo, const VkBufferView *texelBufferView, void *pNext) {
+        if (vk == VK_NULL_HANDLE) {
+            return;
+        }
+
         assert(descriptorIndex < setLayout->descriptorBindingIndices.size());
 
         const uint32_t indexBase = setLayout->descriptorIndexBases[descriptorIndex];
@@ -4782,7 +4787,13 @@ namespace plume {
     }
 
     std::unique_ptr<RenderDescriptorSet> VulkanDevice::createDescriptorSet(const RenderDescriptorSetDesc &desc) {
-        return std::make_unique<VulkanDescriptorSet>(this, desc);
+        // A pool or an allocation that failed leaves the set without a handle: the caller has to be able to tell.
+        auto descriptorSet = std::make_unique<VulkanDescriptorSet>(this, desc);
+        if (descriptorSet->vk == VK_NULL_HANDLE) {
+            return nullptr;
+        }
+
+        return descriptorSet;
     }
 
     std::unique_ptr<RenderShader> VulkanDevice::createShader(const void *data, uint64_t size, const char *entryPointName, RenderShaderFormat format) {
