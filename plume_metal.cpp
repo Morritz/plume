@@ -2548,6 +2548,7 @@ namespace plume {
         assert(activeComputePipelineLayout != nullptr);
 
         MetalAutoreleasePool releasePool;
+        handlePendingClears();
         checkActiveComputeEncoder();
 
         const MTL::Size threadGroupCount = { threadGroupCountX, threadGroupCountY, threadGroupCountZ };
@@ -3099,6 +3100,7 @@ namespace plume {
         assert(srcLocation.type != RenderTextureCopyType::UNKNOWN);
 
         MetalAutoreleasePool releasePool;
+        handlePendingClears();
         endOtherEncoders(EncoderType::Blit);
         checkActiveBlitEncoder();
         activeType = EncoderType::Blit;
@@ -3207,6 +3209,7 @@ namespace plume {
         assert(srcTexture != nullptr);
 
         MetalAutoreleasePool releasePool;
+        handlePendingClears();
         endOtherEncoders(EncoderType::Blit);
         checkActiveBlitEncoder();
         activeType = EncoderType::Blit;
@@ -3250,6 +3253,7 @@ namespace plume {
         assert(resolveMode == RenderResolveMode::AVERAGE && "Metal currently only supports AVERAGE resolve mode.");
 
         MetalAutoreleasePool releasePool;
+        handlePendingClears();
         const MetalTexture *dst = static_cast<const MetalTexture *>(dstTexture);
         const MetalTexture *src = static_cast<const MetalTexture *>(srcTexture);
 
