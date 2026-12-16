@@ -3030,6 +3030,11 @@ namespace plume {
                 activeRenderEncoder->setDepthStencilState(device->clearStencilState);
             }
 
+            const uint32_t previousStencilReference = stateCache.lastStencilReference;
+            if (clearStencil) {
+                activeRenderEncoder->setStencilReferenceValue(stencilValue);
+            }
+
             setCommonClearState();
             pipelineDesc->release();
 
@@ -3061,6 +3066,10 @@ namespace plume {
             activeRenderEncoder->setFragmentBytes(clearDepths, alignUp(sizeof(float) * rectCount), 0);
 
             activeRenderEncoder->drawPrimitives(MTL::PrimitiveTypeTriangle, 0.0, 6 * rectCount);
+
+            if (clearStencil) {
+                activeRenderEncoder->setStencilReferenceValue(previousStencilReference);
+            }
 
             activeRenderEncoder->popDebugGroup();
 
