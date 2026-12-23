@@ -70,6 +70,8 @@ namespace plume {
     struct VulkanBufferFormattedView : RenderBufferFormattedView {
         VkBufferView vk = VK_NULL_HANDLE;
         VulkanBuffer *buffer = nullptr;
+        // Kept for the destructor: the buffer may be gone by then.
+        VulkanDevice *device = nullptr;
 
         VulkanBufferFormattedView(VulkanBuffer *buffer, RenderFormat format);
         ~VulkanBufferFormattedView() override;
@@ -106,6 +108,8 @@ namespace plume {
     struct VulkanTextureView : RenderTextureView {
         VkImageView vk = VK_NULL_HANDLE;
         const VulkanTexture *texture = nullptr;
+        // Kept for the destructor: the texture may be gone by then.
+        VulkanDevice *device = nullptr;
         RenderTextureViewDesc desc;
 
         VulkanTextureView(const VulkanTexture *texture, const RenderTextureViewDesc &desc, bool depthStencilAttachment = false);

@@ -1017,6 +1017,7 @@ namespace plume {
         assert((buffer->desc.flags & RenderBufferFlag::FORMATTED) && "Buffer must allow formatted views.");
 
         this->buffer = buffer;
+        device = buffer->device;
 
         VkBufferViewCreateInfo createInfo = {};
         createInfo.sType = VK_STRUCTURE_TYPE_BUFFER_VIEW_CREATE_INFO;
@@ -1034,7 +1035,7 @@ namespace plume {
 
     VulkanBufferFormattedView::~VulkanBufferFormattedView() {
         if (vk != VK_NULL_HANDLE) {
-            vkDestroyBufferView(buffer->device->vk, vk, nullptr);
+            vkDestroyBufferView(device->vk, vk, nullptr);
         }
     }
 
@@ -1158,6 +1159,7 @@ namespace plume {
         assert(desc.arrayIndex < texture->desc.arraySize);
 
         this->texture = texture;
+        device = texture->device;
         this->desc = desc;
 
         const uint32_t mipLevels = std::min(desc.mipLevels, texture->desc.mipLevels - desc.mipSlice);
@@ -1192,7 +1194,7 @@ namespace plume {
 
     VulkanTextureView::~VulkanTextureView() {
         if (vk != VK_NULL_HANDLE) {
-            vkDestroyImageView(texture->device->vk, vk, nullptr);
+            vkDestroyImageView(device->vk, vk, nullptr);
         }
     }
 
