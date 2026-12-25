@@ -2268,8 +2268,10 @@ namespace plume {
             return;
         }
 
-        // Make sure maxImageCount is never below minImageCount, as it's allowed to be zero.
-        surfaceCapabilities.maxImageCount = std::max(surfaceCapabilities.minImageCount, surfaceCapabilities.maxImageCount);
+        // A maxImageCount of zero means there is no limit on the number of images.
+        if (surfaceCapabilities.maxImageCount == 0) {
+            surfaceCapabilities.maxImageCount = UINT32_MAX;
+        }
 
         // Clamp the requested buffer count between the bounds of the surface capabilities.
         this->desc.textureCount = std::clamp(desc.textureCount, surfaceCapabilities.minImageCount, surfaceCapabilities.maxImageCount);
