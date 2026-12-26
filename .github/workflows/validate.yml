@@ -20,8 +20,7 @@ jobs:
             ubuntu-22.04,
             ubuntu-22.04-arm,
             windows-latest,
-            macos-15-intel,
-            macos-15,
+            macos-latest,
           ]
     steps:
       - name: Checkout
@@ -30,6 +29,7 @@ jobs:
           submodules: recursive
 
       - name: ccache
+        if: runner.os != 'macOS'
         uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: ${{ runner.os }}-plume-ccache-${{ matrix.type }}
