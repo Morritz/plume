@@ -2518,7 +2518,6 @@ namespace plume {
             return;
         }
 
-        MetalAutoreleasePool releasePool;
         uint64_t srcStageMask = 0;
         const uint64_t destStageMask = toStageMask(stages);
 
@@ -2568,7 +2567,6 @@ namespace plume {
     void MetalCommandList::dispatch(const uint32_t threadGroupCountX, const uint32_t threadGroupCountY, const uint32_t threadGroupCountZ) {
         assert(activeComputePipelineLayout != nullptr);
 
-        MetalAutoreleasePool releasePool;
         handlePendingClears();
         checkActiveComputeEncoder();
 
@@ -2690,16 +2688,30 @@ namespace plume {
         const RenderPushConstantRange &range = activeComputePipelineLayout->pushConstantRanges[rangeIndex];
         assert(range.binding < MAX_PUSH_CONSTANT_BINDINGS && "Push constants out of range");
 
+        const uint32_t copySize = size == 0 ? range.size : size;
         pushConstants.resize(activeComputePipelineLayout->pushConstantRanges.size());
-        pushConstants[rangeIndex].data.resize(alignUp(range.size));
-        memcpy(pushConstants[rangeIndex].data.data() + offset, data, size == 0 ? range.size : size);
-        pushConstants[rangeIndex].binding = range.binding;
-        pushConstants[rangeIndex].set = range.set;
-        pushConstants[rangeIndex].offset = range.offset;
-        pushConstants[rangeIndex].size = alignUp(range.size);
-        pushConstants[rangeIndex].stageFlags = range.stageFlags;
+        PushConstantData &pushConstant = pushConstants[rangeIndex];
+        pushConstant.data.resize(alignUp(range.size));
 
-        dirtyComputeState.pushConstants = 1;
+        // Skip the upload when the staged bytes for this range are unchanged:
+        // setBytes() would just copy the same values into the encoder again.
+        // Encoder/layout switches still re-upload via their dirty flags and
+        // the cleared lastPushConstants snapshot.
+        const bool unchanged =
+            pushConstant.binding == range.binding && pushConstant.set == range.set &&
+            pushConstant.offset == range.offset && pushConstant.size == alignUp(range.size) &&
+            pushConstant.stageFlags == range.stageFlags &&
+            (copySize == 0 || std::memcmp(pushConstant.data.data() + offset, data, copySize) == 0);
+        if (!unchanged) {
+            memcpy(pushConstant.data.data() + offset, data, copySize);
+            pushConstant.binding = range.binding;
+            pushConstant.set = range.set;
+            pushConstant.offset = range.offset;
+            pushConstant.size = alignUp(range.size);
+            pushConstant.stageFlags = range.stageFlags;
+
+            dirtyComputeState.pushConstants = 1;
+        }
     }
 
     void MetalCommandList::setComputeDescriptorSet(RenderDescriptorSet *descriptorSet, uint32_t setIndex) {
@@ -2744,16 +2756,30 @@ namespace plume {
         const RenderPushConstantRange &range = activeGraphicsPipelineLayout->pushConstantRanges[rangeIndex];
         assert(range.binding < MAX_PUSH_CONSTANT_BINDINGS && "Push constants out of range");
 
+        const uint32_t copySize = size == 0 ? range.size : size;
         pushConstants.resize(activeGraphicsPipelineLayout->pushConstantRanges.size());
-        pushConstants[rangeIndex].data.resize(alignUp(range.size));
-        memcpy(pushConstants[rangeIndex].data.data() + offset, data, size == 0 ? range.size : size);
-        pushConstants[rangeIndex].binding = range.binding;
-        pushConstants[rangeIndex].set = range.set;
-        pushConstants[rangeIndex].offset = range.offset;
-        pushConstants[rangeIndex].size = alignUp(range.size);
-        pushConstants[rangeIndex].stageFlags = range.stageFlags;
+        PushConstantData &pushConstant = pushConstants[rangeIndex];
+        pushConstant.data.resize(alignUp(range.size));
 
-        dirtyGraphicsState.pushConstants = 1;
+        // Skip the upload when the staged bytes for this range are unchanged:
+        // setVertexBytes()/setFragmentBytes() would just copy the same values
+        // into the encoder again. Encoder/layout switches still re-upload via
+        // their dirty flags and the cleared lastPushConstants snapshot.
+        const bool unchanged =
+            pushConstant.binding == range.binding && pushConstant.set == range.set &&
+            pushConstant.offset == range.offset && pushConstant.size == alignUp(range.size) &&
+            pushConstant.stageFlags == range.stageFlags &&
+            (copySize == 0 || std::memcmp(pushConstant.data.data() + offset, data, copySize) == 0);
+        if (!unchanged) {
+            memcpy(pushConstant.data.data() + offset, data, copySize);
+            pushConstant.binding = range.binding;
+            pushConstant.set = range.set;
+            pushConstant.offset = range.offset;
+            pushConstant.size = alignUp(range.size);
+            pushConstant.stageFlags = range.stageFlags;
+
+            dirtyGraphicsState.pushConstants = 1;
+        }
     }
 
     void MetalCommandList::setGraphicsDescriptorSet(RenderDescriptorSet *descriptorSet, uint32_t setIndex) {
@@ -2845,7 +2871,6 @@ namespace plume {
     }
 
     void MetalCommandList::setFramebuffer(const RenderFramebuffer *framebuffer) {
-        MetalAutoreleasePool releasePool;
         endOtherEncoders(EncoderType::Render);
         endActiveRenderEncoder();
         handlePendingClears();
@@ -2910,7 +2935,6 @@ namespace plume {
         assert((!clearRects || clearRectsCount <= MAX_CLEAR_RECTS) && "Too many clear rects");
 
         // For full framebuffer clears, use the more efficient load action clear
-        MetalAutoreleasePool releasePool;
         if (clearRectsCount == 0) {
             pendingClears.initialAction[attachmentIndex] = MTL::LoadActionClear;
             pendingClears.clearValues[attachmentIndex].color = colorValue;
@@ -2998,7 +3022,6 @@ namespace plume {
         assert(targetFramebuffer->depthAttachment.format != RenderFormat::UNKNOWN);
         assert((!clearRects || clearRectsCount <= MAX_CLEAR_RECTS) && "Too many clear rects");
 
-        MetalAutoreleasePool releasePool;
         if (clearDepth || clearStencil) {
             // For full framebuffer clears, use the more efficient load action clear
             if (clearRectsCount == 0) {
@@ -3106,7 +3129,6 @@ namespace plume {
         assert(dstBuffer.ref != nullptr);
         assert(srcBuffer.ref != nullptr);
 
-        MetalAutoreleasePool releasePool;
         endOtherEncoders(EncoderType::Blit);
         checkActiveBlitEncoder();
         activeType = EncoderType::Blit;
@@ -3121,7 +3143,6 @@ namespace plume {
         assert(dstLocation.type != RenderTextureCopyType::UNKNOWN);
         assert(srcLocation.type != RenderTextureCopyType::UNKNOWN);
 
-        MetalAutoreleasePool releasePool;
         handlePendingClears();
         endOtherEncoders(EncoderType::Blit);
         checkActiveBlitEncoder();
@@ -3213,7 +3234,6 @@ namespace plume {
         assert(dstBuffer != nullptr);
         assert(srcBuffer != nullptr);
 
-        MetalAutoreleasePool releasePool;
         endOtherEncoders(EncoderType::Blit);
         checkActiveBlitEncoder();
         activeType = EncoderType::Blit;
@@ -3230,7 +3250,6 @@ namespace plume {
         assert(dstTexture != nullptr);
         assert(srcTexture != nullptr);
 
-        MetalAutoreleasePool releasePool;
         handlePendingClears();
         endOtherEncoders(EncoderType::Blit);
         checkActiveBlitEncoder();
@@ -3246,7 +3265,6 @@ namespace plume {
         assert(dstTexture != nullptr);
         assert(srcTexture != nullptr);
 
-        MetalAutoreleasePool releasePool;
         const MetalTexture *dst = static_cast<const MetalTexture *>(dstTexture);
         const MetalTexture *src = static_cast<const MetalTexture *>(srcTexture);
 
@@ -3274,7 +3292,6 @@ namespace plume {
         assert(srcTexture != nullptr);
         assert(resolveMode == RenderResolveMode::AVERAGE && "Metal currently only supports AVERAGE resolve mode.");
 
-        MetalAutoreleasePool releasePool;
         handlePendingClears();
         const MetalTexture *dst = static_cast<const MetalTexture *>(dstTexture);
         const MetalTexture *src = static_cast<const MetalTexture *>(srcTexture);
@@ -3369,7 +3386,6 @@ namespace plume {
     void MetalCommandList::writeTimestamp(const RenderQueryPool *queryPool, uint32_t queryIndex) {
         assert(queryPool != nullptr);
 
-        MetalAutoreleasePool releasePool;
         const MetalQueryPool *interfaceQueryPool = static_cast<const MetalQueryPool *>(queryPool);
 
         MTL::ComputeCommandEncoder *computeEncoder = activeComputeEncoder != nullptr ? activeComputeEncoder : activeResolveComputeEncoder;
@@ -3478,15 +3494,17 @@ namespace plume {
             dirtyComputeState.descriptorSetDirtyIndex = MAX_DESCRIPTOR_SET_BINDINGS;
         }
 
-        // Push constants
+        // Push constants (same unchanged-skip as the graphics path)
         if (dirtyComputeState.pushConstants) {
-            for (const PushConstantData &pushConstant : pushConstants) {
-                if (pushConstant.stageFlags & RenderShaderStageFlag::COMPUTE) {
-                    const uint32_t bindIndex = PUSH_CONSTANTS_BINDING_INDEX + pushConstant.binding;
-                    activeComputeEncoder->setBytes(pushConstant.data.data(), pushConstant.size, bindIndex);
+            if (pushConstants != stateCache.lastPushConstants) {
+                for (const PushConstantData &pushConstant : pushConstants) {
+                    if (pushConstant.stageFlags & RenderShaderStageFlag::COMPUTE) {
+                        const uint32_t bindIndex = PUSH_CONSTANTS_BINDING_INDEX + pushConstant.binding;
+                        activeComputeEncoder->setBytes(pushConstant.data.data(), pushConstant.size, bindIndex);
+                    }
                 }
+                stateCache.lastPushConstants = pushConstants;
             }
-            stateCache.lastPushConstants = pushConstants;
             dirtyComputeState.pushConstants = 0;
         }
     }
@@ -3800,7 +3818,8 @@ namespace plume {
         // descriptor usages below), so descriptor entries naming an
         // already-declared resource are skipped instead of issuing a
         // duplicate useResource() call for the same resource.
-        std::unordered_set<MTL::Resource*> declaredResources;
+        std::unordered_set<MTL::Resource*> &declaredResources = declaredResourcesScratch;
+        declaredResources.clear();
 
         if (isCompute) {
             auto* computeEncoder = static_cast<MTL::ComputeCommandEncoder*>(encoder);

@@ -458,11 +458,17 @@ namespace plume {
         MTL::Fence *timestampQueryFence = nullptr;
 
         // Autorelease pool for the whole command list, pushed in begin() and
-        // popped in end()/commit(). Functions called while recording may
-        // still push/pop their own pools on top of it (LIFO).
+        // popped in end()/commit(). Recording functions rely on this pool
+        // instead of pushing their own per-call pools (those remain only on
+        // cold resource-creation paths outside a recording).
         void *frameReleasePool = nullptr;
 
         std::unordered_set<MetalDescriptorSet*> currentEncoderDescriptorSets;
+
+        // Scratch set reused by bindEncoderResources() so the per-encoder
+        // useResource dedupe does not allocate a fresh hash set on every call.
+        std::unordered_set<MTL::Resource*> declaredResourcesScratch;
+
         void bindEncoderResources(MTL::CommandEncoder* encoder, bool isCompute);
 
         MetalCommandList(const MetalCommandQueue *queue);
